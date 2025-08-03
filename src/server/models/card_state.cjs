@@ -11,13 +11,13 @@ let CardState = new Schema(
   {
     suit: {
       type: String,
-      required: true,
-      enum: ["hearts", "spades", "diamonds", "clubs"]
+      required: false,
+      enum: ["hearts", "spades", "diamonds", "clubs", null]
     },
     value: {
       type: String,
-      required: true,
-      enum: ["ace", 2, 3, 4, 5, 6, 7, 8, 9, 10, "jack", "queen", "king"]
+      required: false,
+      enum: ["ace", 2, 3, 4, 5, 6, 7, 8, 9, 10, "jack", "queen", "king", null]
     },
     up: { type: Boolean, required: true, default: false }
   },
