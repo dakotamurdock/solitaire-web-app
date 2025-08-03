@@ -91,10 +91,6 @@ const filterGameForProfile = (game) => ({
   winner: game.winner,
 });
 
-const filterMoveForResults = (move) => ({
-  ...move,
-});
-
 const validateMove = async (currentState, requestedMove) => {
   // validate requested moves and update state if valid
 
@@ -283,25 +279,10 @@ const checkStalemate = (state) => {
     if (!pile.length) continue;
     const top = pile[pile.length - 1];
     if (top.up && cardToStack(top)) {
-      console.log(`Move ${top.value} to stack ${i}`)
       return false; // move exists
     }
   }
 
-  // // Check for Pile moves that reveal a face-down card
-  // for (let i = 1; i <= 7; i++) {
-  //   const pileName = `pile${i}`;
-  //   const pile = state[pileName];
-  //   // find first face-up index
-  //   const firstUp = pile.findIndex(c => c.up);
-  //   if (firstUp > 0) {
-  //     const card = pile[firstUp];
-  //     if (cardToPile(card, pileName)) {
-  //       console.log(`Move ${card.value} in pile ${i}`)
-  //       return false; // move exists
-  //     }
-  //   }
-  // }
   // Check for tableau moves that either reveal a face-down card or place a King into an empty pile
   for (let i = 1; i <= 7; i++) {
     const srcPileName = `pile${i}`;
@@ -340,28 +321,11 @@ const checkStalemate = (state) => {
       const allowEmpty      = moveWouldEmpty && movingCard.value !== "king";
 
       if (moveWouldReveal || allowEmpty) {
-        console.log(
-          `Move ${movingCard.value} from ${srcPileName} to ${dstPileName}` +
-          (moveWouldReveal
-            ? " (reveals facedown)"
-            : " (empties pile)") 
-        );
         return false;
       }
     }
   }
 
-  // // Check for Discard → Foundation moves
-  // const disc = state.discard;
-  // if (disc.length) {
-  //   const top = disc[disc.length - 1];
-  //   if (cardToStack(top)) {
-  //     console.log(`Move ${top.value} in discard to stack ${i}`)
-  //     return false; // move exists
-  //   }
-  // }
-  // Check for Discard and Draw → Foundation moves
-  // Check for Discard and Draw → Foundation or Tableau moves
   // Check for Discard and Draw → Foundation or Tableau moves
   const sources = [
     { name: "discard", cards: state.discard },
@@ -371,11 +335,9 @@ const checkStalemate = (state) => {
   for (const { name, cards } of sources) {
     for (const card of cards) {
       if (cardToStack(card)) {
-        console.log(`Move ${card.value} from ${name} to foundation`);
         return false;
       }
       if (cardToPile(card, name)) {
-        console.log(`Move ${card.value} from ${name} to tableau`);
         return false;
       }
     }
@@ -389,7 +351,6 @@ module.exports = {
   shuffleCards: shuffleCards,
   initialState: initialState,
   filterGameForProfile: filterGameForProfile,
-  filterMoveForResults: filterMoveForResults,
   validateMove: validateMove,
   checkWin: checkWin,
   checkStalemate: checkStalemate
