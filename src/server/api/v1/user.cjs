@@ -109,6 +109,7 @@ module.exports = (app) => {
         first_name: user.first_name,
         last_name: user.last_name,
         city: user.city,
+        id: user.id,
         games: filteredGames,
       });
     }
@@ -153,4 +154,33 @@ module.exports = (app) => {
       res.status(400).send({ error: message });
     }
   });
+
+  // Search for users
+  app.get('/v1/users', async (req, res) => {
+    const schema = Joi.object({
+      q: Joi.string().trim().min(1).max(100).required()
+    });
+    let q;
+    try {
+      ({ q } = await schema.validateAsync(req.query, { stripUnknown: true }));
+    } catch (err) {
+      return res.status(400).send({ error: err.message });
+    }
+  
+    // escape regex metacharacters
+    const safeQ = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(safeQ, 'i');
+  
+    try {
+      const users = await app.models.User
+        .find({ $or: [{ username: regex }, { first_name: regex }, { last_name: regex }] })
+        .limit(20)
+        .lean();
+      res.json(users);
+    } catch (err) {
+      console.error(err);
+      res.status(500).send({ error: 'Internal server error' });
+    }
+  });
+
 };
