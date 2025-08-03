@@ -20,7 +20,7 @@ let Move = new Schema(
 );
 
 Move.pre("validate", function(next) {
-  this.start = Date.now();
+  this.date = Date.now();
   next();
 });
 
