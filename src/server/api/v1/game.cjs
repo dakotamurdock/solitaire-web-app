@@ -6,7 +6,6 @@ const {
   initialState,
   shuffleCards,
   filterGameForProfile,
-  filterMoveForResults,
   validateMove,
   checkWin,
   checkStalemate
@@ -44,21 +43,20 @@ module.exports = (app) => {
         score: 0,
         start: Date.now(),
         winner: "",
-        state: [],
+        state: null,
+        stateHistory: [],
+        currentStateIndex: 0,
       };
       switch (data.draw) {
         case "Draw 1":
           newGame.drawCount = 1;
           break;
-        case "Draw 3":
-          newGame.drawCount = 3;
-          break;
         default:
           newGame.drawCount = 1;
       }
-      console.log(newGame);
       // Generate a new initial game state
       newGame.state = initialState();
+      newGame.stateHistory.push(newGame.state)
       let game = new app.models.Game(newGame);
       try {
         await game.save();
@@ -88,12 +86,33 @@ module.exports = (app) => {
   app.get("/v1/game/:id", async (req, res) => {
     try {
       let game = await app.models.Game.findById(req.params.id);
+      console.log(game);
       if (!game) {
         res.status(404).send({ error: `unknown game: ${req.params.id}` });
       } else {
         const state = game.state.toJSON();
         let results = filterGameForProfile(game);
-        results.start = Date.parse(results.start);
+
+        results.owner = game.owner.toString();
+
+        const gameStart = game.start instanceof Date
+          ? game.start.getTime()
+          : new Date(game.start).getTime();
+
+        const gameEnd = game.end instanceof Date
+          ? game.end.getTime()
+          : game.end
+            ? new Date(game.end).getTime()
+            : Date.now();
+
+        const rawSec = Math.floor((gameEnd - gameStart) / 1000);
+        const days = Math.floor(rawSec / 86400);
+        const hours = Math.floor((rawSec % 86400) / 3600);
+        const minutes = Math.floor((rawSec % 3600) / 60);
+        const seconds = rawSec % 60;
+        results.duration = `${days}d ${hours}h ${minutes}m ${seconds}s`;
+
+        results.start = gameStart;
         results.cards_remaining =
           52 -
           (state.stack1.length +
@@ -101,10 +120,18 @@ module.exports = (app) => {
             state.stack3.length +
             state.stack4.length);
         // Do we need to grab the moves
-        if (req.query.moves === "") {
-          const moves = await app.models.Move.find({ game: req.params.id });
-          state.moves = moves.map((move) => filterMoveForResults(move));
+        if ('moves' in req.query) {
+          const moves = await app.models.Move.find({ game: game._id });
+          const filterMoveForResults = (move) => {
+            // turn the doc into plain JS with all fields
+            const obj = move.toObject();
+            // (optional) rename _id → id for your UI
+            obj.id = obj._id.toString();
+            return obj;
+          };
+          state.moves = moves.map(filterMoveForResults);
         }
+        
         res.status(200).send(Object.assign({}, results, state));
       }
     } catch (err) {
@@ -144,6 +171,10 @@ module.exports = (app) => {
 
       game.won = data.won;
       game.active = data.active;
+      if (!game.active && !game.end) {
+        game.end = Date.now();
+      }
+
       await game.save();
 
       return res.status(200).send(game);
@@ -155,7 +186,7 @@ module.exports = (app) => {
       if (err.name === "ValidationError" || err.isJoi) {
         return res.status(400).send({ error: err.message });
       }
-    
+
       return res.status(500).send({ error: "internal server error" });
 
     }
@@ -210,28 +241,78 @@ module.exports = (app) => {
 
       // validate the requested move
       try {
-        const newState = await validateMove(
-          game.state
-          , data.requestedMove
-        )
+        const newState = await validateMove(game.state, data.requestedMove);
         if (newState) {
-          game.state = newState;
-          game.moves += 1;
-          game.state.noMoves = checkStalemate(game.state)
-          game.state.won = checkWin(game.state)
-          if (game.state.won) {
-            game.won = game.state.won
+
+          try {
+            await app.models.Move.create({
+              user: req.session.user._id,
+              game: game._id,
+              cards: data.requestedMove.cards,
+              src: data.requestedMove.src,
+              dst: data.requestedMove.dst,
+            });
+          } catch (err) {
+            console.error("Failed to save Move:", err);
+            return res.status(500).send({ error: "Failed to record move" });
           }
+
+          const src = data.requestedMove.src;
+          const dst = data.requestedMove.dst;
+
+          let points = 0;
+
+          if (src === 'discard' && dst.startsWith('pile')) {
+            points = 5;
+          } else if (src === 'discard' && dst.startsWith('stack')) {
+            points = 10;
+          } else if (src.startsWith('pile') && dst.startsWith('stack')) {
+            points = 10;
+          } else if (src.startsWith('stack') && dst.startsWith('pile')) {
+            points = -15;
+          }
+
+          // Track if tableau card was turned over
+          const prevFaceDowns = game.state[dst]?.filter(c => !c.up).length;
+          const newFaceDowns = newState[dst]?.filter(c => !c.up).length;
+          if (prevFaceDowns > newFaceDowns) {
+            points += 5;
+          }
+
+          // Track if draw pile was recycled
+          if (src === 'draw' && dst === 'draw') {
+            points = -100;
+            if (game.score + points < 0) points = -game.score;
+          }
+
+          game.score += points;
+
+          // clear redo history
+          game.stateHistory = game.stateHistory.slice(0, game.currentStateIndex + 1);
+          // push new state
+          game.stateHistory.push(newState);
+          game.currentStateIndex++;
+          // update live state & counters
+          game.state = newState;
+          game.moves++;
+          game.state.noMoves = checkStalemate(newState);
+          game.state.won = checkWin(newState);
+          if (game.state.won) game.won = true;
           await game.save();
+
         }
-        return res.status(200).send(game.state);
+        return res.status(200).send({
+          state: game.state,
+          currentStateIndex: game.currentStateIndex,
+          totalStates: game.stateHistory.length
+        });
       } catch (err) {
         // invalid move
-        res.status(422).send({ 
+        res.status(422).send({
           error: `Invalid move: ${err.message}`,
           stack: err.stack,
-         })
-        
+        })
+
       }
 
 
@@ -242,16 +323,124 @@ module.exports = (app) => {
       if (err.name === "ValidationError" || err.isJoi) {
         return res.status(400).send({ error: err.message });
       }
-    
+
       return res.status(500).send({ error: "internal server error" });
 
     }
-  })
+  });
+
+  // undo move endpoint
+  app.put("/v1/game/:id/undo", async (req, res) => {
+    if (!req.session.user)
+      return res.status(401).send({ error: "unauthorized" });
+
+    try {
+      const game = await app.models.Game.findById(req.params.id);
+      if (!game) {
+        return res.status(404).send({ error: `unknown game: ${req.params.id}` });
+      }
+
+      if (req.session.user._id.toString() !== game.owner.toString()) {
+        return res.status(401).send({ error: "unauthorized" });
+      }
+
+      if (game.currentStateIndex <= 0) {
+        return res.status(400).send({ error: "No moves to undo" });
+      }
+
+      // Get current and previous states
+      const current = game.stateHistory[game.currentStateIndex];
+      const previous = game.stateHistory[game.currentStateIndex - 1];
+
+      // Calculate score change by reverse move
+      let scoreDelta = 0;
+
+      const lastMove = await app.models.Move.findOne({ game: game._id }).sort({ _id: -1 });
+      if (lastMove) {
+        const { src, dst } = lastMove;
+
+        if (src === 'discard' && dst.startsWith('pile')) {
+          scoreDelta -= 5;
+        } else if (src === 'discard' && dst.startsWith('stack')) {
+          scoreDelta -= 10;
+        } else if (src.startsWith('pile') && dst.startsWith('stack')) {
+          scoreDelta -= 10;
+        } else if (src.startsWith('stack') && dst.startsWith('pile')) {
+          scoreDelta -= 15;
+        } else if (src === 'draw' && dst === 'draw') {
+          scoreDelta -= 100;
+        }
+
+        // Check if undoing a card flip
+        const prevFaceDowns = previous[dst]?.filter(c => !c.up).length || 0;
+        const currFaceDowns = current[dst]?.filter(c => !c.up).length || 0;
+        if (currFaceDowns < prevFaceDowns) {
+          scoreDelta -= 5;
+        }
+      }
+
+      // Deduct scoreDelta and undo penalty
+      game.score = game.score + scoreDelta - 5
+
+      // Step back
+      game.currentStateIndex--;
+      game.state = game.stateHistory[game.currentStateIndex];
+      game.state.noMoves = checkStalemate(game.state);
+      game.state.won = checkWin(game.state);
+      game.won = game.state.won;
+
+      await game.save();
+
+      return res.status(200).send({
+        state: game.state,
+        currentStateIndex: game.currentStateIndex,
+        totalStates: game.stateHistory.length
+      });
+
+    } catch (err) {
+      console.error(`Game.undo failure: ${err}`);
+      return res.status(500).send({ error: "internal server error" });
+    }
+  });
+
+  app.put("/v1/game/:id/redo", async (req, res) => {
+    if (!req.session.user) {
+      return res.status(401).send({ error: "unauthorized" });
+    }
+
+    try {
+      const game = await app.models.Game.findById(req.params.id);
+      if (!game) {
+        return res.status(404).send({ error: `unknown game: ${req.params.id}` });
+      }
+      if (req.session.user._id.toString() !== game.owner.toString()) {
+        return res.status(401).send({ error: "unauthorized" });
+      }
+      if (game.currentStateIndex >= game.stateHistory.length - 1) {
+        return res.status(400).send({ error: "No moves to redo" });
+      }
+
+      // step forward
+      game.currentStateIndex++;
+      game.state = game.stateHistory[game.currentStateIndex];
+      await game.save();
+
+      return res.status(200).send({
+        state: game.state,
+        currentStateIndex: game.currentStateIndex,
+        totalStates: game.stateHistory.length
+      });
+    } catch (err) {
+      console.error(`Game.redo failure: ${err}`);
+      return res.status(500).send({ error: "internal server error" });
+    }
+  });
 
   // Provide end-point to request shuffled deck of cards and initial state - for testing
   app.get("/v1/cards/shuffle", (req, res) => {
     res.send(shuffleCards(false));
   });
+
   app.get("/v1/cards/initial", (req, res) => {
     res.send(initialState());
   });
