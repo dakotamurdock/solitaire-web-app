@@ -35,6 +35,14 @@ let Game = new Schema({
   start: { type: Date },
   end: { type: Date },
   state: { type: KlondikeGameState },
+  stateHistory: {
+    type: [KlondikeGameState],
+    default: []
+  },
+  currentStateIndex: {
+    type: Number,
+    default: -1
+  },
   game: {
     type: String,
     required: true,
@@ -45,11 +53,13 @@ let Game = new Schema({
   drawCount: { type: Number, default: 1 },
   score: { type: Number, default: 0 },
   won: { type: Boolean, default: false },
-  moves: { type: Number, default: 0 }
+  moves: { type: [Number], default: 0 }
 });
 
 Game.pre("validate", function(next) {
-  this.start = Date.now();
+  if (this.isNew && !this.start) {
+    this.start = Date.now();
+  }
   next();
 });
 
