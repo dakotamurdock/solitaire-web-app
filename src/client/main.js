@@ -4,17 +4,18 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import styled from "styled-components";
+import { createGlobalStyle } from "styled-components";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { Header } from "./components/header.js";
-import { Landing } from "./components/landing.js";
+import { LandingPage } from "./components/landingPage.js";
 import { LoginPage } from "./components/loginPage.js";
 import { LogoutPage } from "./components/logoutPage.js";
 import { RegisterPage } from "./components/registerPage.js";
 import { ProfilePage } from "./components/profilePage.js";
 import { EditProfilePage } from "./components/editProfilePage.js";
 import { StartPage } from "./components/startPage.js";
-import { Results } from "./components/results.js";
+import { ResultsPage } from "./components/resultsPage.js";
 import { Game } from "./components/game.js";
 
 const defaultUser = {
@@ -25,6 +26,17 @@ const defaultUser = {
   city: "",
   games: [],
 };
+
+const GlobalStyle = createGlobalStyle`
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  body {
+    font-family: sans-serif;
+  }
+`;
 
 const GridBase = styled.div`
   display: grid;
@@ -85,7 +97,6 @@ const MyApp = () => {
   if (state === null) {
     state = defaultUser;
   }
-  console.log(`Starting as user: ${state.username}`);
 
   // Helper to check if the user is logged in or not
   const loggedIn = () => {
@@ -111,9 +122,10 @@ const MyApp = () => {
   return (
     <BrowserRouter>
       <GridBase>
+        <GlobalStyle />
         <Header user={state.username} email={state.primary_email} />
         <Routes>
-          <Route exact path="/" element={<Landing />} />
+          <Route exact path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage logIn={logIn} />} />
           <Route path="/logout" element={<LogoutPage logOut={logOut} />} />
           <Route
@@ -139,7 +151,7 @@ const MyApp = () => {
             }
           />
           <Route path="/game/:id" element={<Game user={state} />} />
-          <Route path="/results/:id" element={<Results user={state} />} />
+          <Route path="/results/:id" element={<ResultsPage user={state} />} />
         </Routes>
       </GridBase>
     </BrowserRouter>
