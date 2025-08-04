@@ -1,6 +1,6 @@
 "use strict";
 
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useParams } from 'react-router-dom';
 import styled from 'styled-components';
 import { ErrorMessage } from './errorMessage.js';
