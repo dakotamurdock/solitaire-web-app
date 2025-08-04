@@ -86,7 +86,6 @@ module.exports = (app) => {
   app.get("/v1/game/:id", async (req, res) => {
     try {
       let game = await app.models.Game.findById(req.params.id);
-      console.log(game);
       if (!game) {
         res.status(404).send({ error: `unknown game: ${req.params.id}` });
       } else {
